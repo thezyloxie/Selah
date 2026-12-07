@@ -7,10 +7,9 @@ coverage/
 *.log
 .env*
 !.env.example
-android/
-ios/
 mobile-artifacts/
 *.apk
 *.aab
 *.ipa
+
 

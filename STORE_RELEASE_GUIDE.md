@@ -1,16 +1,16 @@
 # Selah Global App Store Release Guide (`org.selah.devotional`)
 
-This project is pre-configured with PWA compliance, offline caching, Capacitor configuration (`capacitor.config.ts`), Digital Asset Links (`/.well-known/assetlinks.json`), Apple Universal Links (`/.well-known/apple-app-site-association`), Privacy Policy (`/privacy.html`), Terms (`/terms.html`), and in-app Account Deletion.
+This project is pre-configured with PWA compliance, offline caching, Capacitor configuration (`capacitor.config.json`), native `android/` and `ios/` projects, lockfiles (`package-lock.json`, `ios/App/CapApp-SPM/Package.resolved`), Digital Asset Links (`/.well-known/assetlinks.json`), Apple Universal Links (`/.well-known/apple-app-site-association`), Privacy Policy (`/privacy.html`), Terms (`/terms.html`), and in-app Account Deletion.
 
 ## 1. Google Play Store & Verified APK Distribution
 Option A — **Capacitor Native Android Build (`.aab` for Play Store, signed `.apk` for APK websites)**:
 ```bash
+npm ci
 npm run build
-npm install @capacitor/core @capacitor/cli @capacitor/android
-npx cap add android
 npx cap sync android
 npx cap open android
 ```
+- To generate or refresh Gradle dependency locks locally: `cd android && ./gradlew dependencies --write-locks`.
 - In Android Studio: **Build > Generate Signed Bundle / APK** -> select **Android App Bundle (.aab)** for Google Play Store or **APK** (release keystore) for safe APK distribution portals.
 - Verify APK checksum before publishing: `shasum -a 256 app-release.apk`.
 

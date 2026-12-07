@@ -14,7 +14,7 @@ env:
 
 jobs:
   android-apk:
-    name: Build Android APK & AAB
+    name: Build Android APK & Lockfiles
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -40,19 +40,19 @@ jobs:
           npm ci
           npm run build
 
-      - name: Add Capacitor Android project
+      - name: Sync Capacitor Android project
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
-          npx cap add android
+          if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Build Debug & Release APKs
+      - name: Generate Gradle lockfile and build Debug & Release APKs
         working-directory: android
         run: |
           chmod +x gradlew
+          ./gradlew dependencies --write-locks
           ./gradlew assembleDebug assembleRelease
 
-      - name: Prepare APK artifacts
+      - name: Prepare APK and lockfile artifacts
         run: |
           mkdir -p mobile-artifacts/android
           cp android/app/build/outputs/apk/debug/app-debug.apk mobile-artifacts/android/selah-android-debug.apk
@@ -87,19 +87,20 @@ jobs:
           npm ci
           npm run build
 
-      - name: Add Capacitor iOS project
+      - name: Sync Capacitor iOS project
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
-          npx cap add ios
+          if [ ! -d ios ]; then npx cap add ios; fi
           npx cap sync ios
 
-      - name: Build iOS archive (unsigned)
+      - name: Resolve Swift Package dependencies & build iOS archive (unsigned)
         run: |
           PROJECT_PATH="ios/App/App.xcodeproj"
           WORKSPACE_PATH="ios/App/App.xcworkspace"
           if [ -d "$WORKSPACE_PATH" ]; then
+            xcodebuild -resolvePackageDependencies -workspace "$WORKSPACE_PATH" -scheme App
             xcodebuild -workspace "$WORKSPACE_PATH" -scheme App -configuration Release -sdk iphoneos -archivePath build/Selah.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
           else
+            xcodebuild -resolvePackageDependencies -project "$PROJECT_PATH" -scheme App
             xcodebuild -project "$PROJECT_PATH" -scheme App -configuration Release -sdk iphoneos -archivePath build/Selah.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
           fi
 
