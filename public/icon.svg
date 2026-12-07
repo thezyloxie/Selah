@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#1B2A4A"/>
+  <rect x="28" y="28" width="456" height="456" rx="84" stroke="#C59B4E" stroke-opacity="0.35" stroke-width="4"/>
+  <!-- Sacred Cross -->
+  <path d="M256 108V348M188 184H324" stroke="#C59B4E" stroke-width="24" stroke-linecap="round"/>
+  <!-- Open Lectionary Folio -->
+  <path d="M132 372C168 344 216 344 256 368C296 344 344 344 380 372" stroke="#F9F8F5" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M132 328C168 302 216 302 256 326C296 302 344 302 380 328" stroke="#F9F8F5" stroke-opacity="0.7" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,289 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        ('phone_number' in request.auth.token && request.auth.token.phone_number is string && request.auth.token.phone_number.size() > 0) ||
+        request.auth.token.firebase.sign_in_provider == 'apple.com'
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'totallyarnn@gmail.com')
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredBibleVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'preferredBibleVersion', 'churchDiocese', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.preferredBibleVersion in ['KJV', 'NKJV', 'NIV', 'NLT', 'CEV', 'MSG', 'RSV']
+        && (!('churchDiocese' in data) || (data.churchDiocese is string && data.churchDiocese.size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'providerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phoneNumber', 'providerId', 'journalPinHash', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
+        && data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 40
+        && (!('journalPinHash' in data) || (data.journalPinHash is string && data.journalPinHash.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrayerRequest(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'isAnonymous', 'category',
+          'title', 'body', 'scriptureRef', 'amenCount', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'isAnonymous', 'category',
+          'title', 'body', 'scriptureRef', 'amenCount', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.isAnonymous is bool
+        && data.category in ['Thanksgiving', 'Healing', 'Family', 'Guidance', 'Church & Nation', 'Intercession']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 1200
+        && data.scriptureRef is string && data.scriptureRef.size() <= 80
+        && data.amenCount is int && data.amenCount >= 0 && data.amenCount <= 1000000
+        && data.status in ['active', 'answered']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrayerAmen(data, prayerId, amenUserId) {
+      return data.keys().hasAll(['userId', 'prayerId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'prayerId', 'createdAt'])
+        && data.userId is string && data.userId == request.auth.uid && data.userId == amenUserId
+        && data.prayerId is string && data.prayerId == prayerId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidJournalEntry(data) {
+      return data.keys().hasAll([
+          'userId', 'dateKey', 'officeType', 'title',
+          'reflection', 'scriptureRef', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'dateKey', 'officeType', 'title',
+          'reflection', 'scriptureRef', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.dateKey is string && data.dateKey.size() >= 10 && data.dateKey.size() <= 16
+        && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.officeType in ['Morning Prayer', 'Evening Prayer', 'Personal', 'Theology Study']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.reflection is string && data.reflection.size() >= 1 && data.reflection.size() <= 4000
+        && data.scriptureRef is string && data.scriptureRef.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScriptureBookmark(data) {
+      return data.keys().hasAll([
+          'userId', 'version', 'book', 'chapter', 'verse',
+          'text', 'note', 'highlightColor', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'version', 'book', 'chapter', 'verse',
+          'text', 'note', 'highlightColor', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.version in ['KJV', 'NKJV', 'NIV', 'NLT', 'CEV', 'MSG', 'RSV']
+        && data.book is string && data.book.size() >= 1 && data.book.size() <= 40
+        && data.chapter is int && data.chapter >= 1 && data.chapter <= 150
+        && data.verse is int && data.verse >= 1 && data.verse <= 176
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1200
+        && data.note is string && data.note.size() <= 600
+        && data.highlightColor in ['gold', 'lapis', 'sage', 'none']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserDevotionalStats(data) {
+      return data.keys().hasAll([
+          'uid', 'currentStreak', 'longestStreak', 'totalCompleted',
+          'lastCompletedDate', 'recentDates', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'currentStreak', 'longestStreak', 'totalCompleted',
+          'lastCompletedDate', 'recentDates', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 50000
+        && data.longestStreak is int && data.longestStreak >= 0 && data.longestStreak <= 50000
+        && data.totalCompleted is int && data.totalCompleted >= 0 && data.totalCompleted <= 100000
+        && data.lastCompletedDate is string && data.lastCompletedDate.size() <= 16
+        && data.recentDates is list && data.recentDates.size() <= 14
+        && (data.recentDates.size() == 0 || (data.recentDates[0] is string && data.recentDates[0].size() <= 16))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) && isVerifiedUser()
+        && isValidUserPublicProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId) && isVerifiedUser()
+        && isValidUserPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredBibleVersion', 'churchDiocese', 'updatedAt']);
+      allow delete: if isOwner(userId) || isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId in ['profile', 'stats'] && isOwner(userId);
+        allow list: if false;
+        allow create: if isOwner(userId) && isValidId(userId) && isVerifiedUser()
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (docId == 'profile' && isValidUserPrivateProfile(incoming())) ||
+            (docId == 'stats' && isValidUserDevotionalStats(incoming()))
+          );
+        allow update: if isOwner(userId) && isValidId(userId) && isVerifiedUser()
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (docId == 'profile' && isValidUserPrivateProfile(incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phoneNumber', 'providerId', 'journalPinHash', 'updatedAt'])) ||
+            (docId == 'stats' && isValidUserDevotionalStats(incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['currentStreak', 'longestStreak', 'totalCompleted', 'lastCompletedDate', 'recentDates', 'updatedAt']))
+          );
+        allow delete: if isOwner(userId) && docId in ['profile', 'stats'];
+      }
+
+      match /journal/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(entryId) && isVerifiedUser()
+          && isValidJournalEntry(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(entryId) && isVerifiedUser()
+          && isValidJournalEntry(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'officeType', 'title', 'reflection', 'scriptureRef', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId) && isVerifiedUser()
+          && isValidScriptureBookmark(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId) && isVerifiedUser()
+          && isValidScriptureBookmark(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'highlightColor', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      match /amens/{prayerId} {
+        allow get: if isValidId(userId) && isValidId(prayerId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(prayerId) && isVerifiedUser()
+          && isValidPrayerAmen(incoming(), prayerId, userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/prayers/$(prayerId)/amens/$(userId));
+        allow update, delete: if false;
+      }
+    }
+
+    match /prayers/{prayerId} {
+      allow get: if isValidId(prayerId) && (existing().status in ['active', 'answered'] || isAdmin());
+      allow list: if existing().status in ['active', 'answered'];
+      allow create: if isVerifiedUser() && isValidId(prayerId)
+        && isValidPrayerRequest(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().amenCount == 0
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(prayerId)
+        && isValidPrayerRequest(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().authorId == request.auth.uid
+            && existing().status != 'answered'
+            && incoming().amenCount == existing().amenCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'scriptureRef', 'status', 'updatedAt'])
+          ) ||
+          (
+            incoming().amenCount == existing().amenCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['amenCount', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/prayers/$(prayerId)/amens/$(request.auth.uid))
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(prayerId) && (existing().authorId == request.auth.uid || isAdmin());
+
+      match /amens/{amenUserId} {
+        allow get: if isValidId(prayerId) && isValidId(amenUserId) && isOwner(amenUserId);
+        allow list: if false;
+        allow create: if isVerifiedUser() && isValidId(prayerId) && isValidId(amenUserId)
+          && isOwner(amenUserId)
+          && isValidPrayerAmen(incoming(), prayerId, amenUserId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/prayers/$(prayerId))
+          && getAfter(/databases/$(database)/documents/prayers/$(prayerId)).data.amenCount ==
+             get(/databases/$(database)/documents/prayers/$(prayerId)).data.amenCount + 1;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

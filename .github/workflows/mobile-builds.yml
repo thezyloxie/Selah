@@ -1,0 +1,134 @@
+name: Build Android APK & iOS IPA
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VITE_API_BASE_URL: ${{ vars.SELAH_API_BASE_URL || 'https://ais-pre-i4jxncajsz2ilm42gmiugm-464592717533.europe-west2.run.app' }}
+
+jobs:
+  android-apk:
+    name: Build Android APK & AAB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies and build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Add Capacitor Android project
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Debug & Release APKs
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease
+
+      - name: Prepare APK artifacts
+        run: |
+          mkdir -p mobile-artifacts/android
+          cp android/app/build/outputs/apk/debug/app-debug.apk mobile-artifacts/android/selah-android-debug.apk
+          if [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk mobile-artifacts/android/selah-android-release-unsigned.apk
+          fi
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk mobile-artifacts/android/selah-android-release.apk
+          fi
+
+      - name: Upload Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: selah-android-apk
+          path: mobile-artifacts/android/*.apk
+
+  ios-ipa:
+    name: Build iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies and build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Add Capacitor iOS project
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build iOS archive (unsigned)
+        run: |
+          PROJECT_PATH="ios/App/App.xcodeproj"
+          WORKSPACE_PATH="ios/App/App.xcworkspace"
+          if [ -d "$WORKSPACE_PATH" ]; then
+            xcodebuild -workspace "$WORKSPACE_PATH" -scheme App -configuration Release -sdk iphoneos -archivePath build/Selah.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          else
+            xcodebuild -project "$PROJECT_PATH" -scheme App -configuration Release -sdk iphoneos -archivePath build/Selah.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          fi
+
+      - name: Package IPA payload
+        run: |
+          mkdir -p mobile-artifacts/ios/Payload
+          cp -R build/Selah.xcarchive/Products/Applications/*.app mobile-artifacts/ios/Payload/
+          cd mobile-artifacts/ios
+          zip -r selah-ios-unsigned.ipa Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: selah-ios-ipa
+          path: mobile-artifacts/ios/selah-ios-unsigned.ipa
+
+  release:
+    name: Publish GitHub Release
+    needs: [android-apk, ios-ipa]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release with APK and IPA
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/selah-android-apk/*.apk
+            artifacts/selah-ios-ipa/*.ipa

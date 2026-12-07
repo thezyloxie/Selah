@@ -1,0 +1,8 @@
+{
+  "name": "Selah — Daily Office & Scripture",
+  "description": "An Anglican daily devotional rooted in the Church of Nigeria Book of Common Prayer Lectionary, complete 7-version Holy Bible, community prayer wall, and theological study companion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
